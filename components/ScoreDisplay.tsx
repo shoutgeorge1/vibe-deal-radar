@@ -24,8 +24,19 @@ export function ScoreDisplay({ row, overall, isTop }: ScoreDisplayProps) {
           : "border-zinc-700/80 bg-zinc-900/35"
       }`}
     >
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 gap-3">
+          {row.photoDataUrl ? (
+            <div className="h-20 w-20 shrink-0 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={row.photoDataUrl}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            </div>
+          ) : null}
+          <div className="min-w-0">
           <h3 className="text-lg font-semibold text-zinc-100">
             {row.name.trim() || "Untitled"}
           </h3>
@@ -34,6 +45,7 @@ export function ScoreDisplay({ row, overall, isTop }: ScoreDisplayProps) {
           {row.description.trim() ? (
             <p className="mt-1 text-sm text-zinc-500 line-clamp-2">{row.description.trim()}</p>
           ) : null}
+          </div>
         </div>
         <div className="text-right">
           <p className="text-xs uppercase tracking-wide text-zinc-500">Overall</p>

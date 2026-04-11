@@ -24,6 +24,7 @@ function emptyRow(): Neighborhood {
     id: newId(),
     name: "",
     description: "",
+    photoDataUrl: null,
     vibe: 3,
     safety: 3,
     commuteUcla: 3,
@@ -39,6 +40,7 @@ const STARTER_NEIGHBORHOODS: Omit<Neighborhood, "id">[] = [
   {
     name: "Sawtelle",
     description: "Sawtelle Japantown: walkable eats, casual energy, easy to sample in an afternoon.",
+    photoDataUrl: null,
     vibe: 4,
     safety: 4,
     commuteUcla: 4,
@@ -51,6 +53,7 @@ const STARTER_NEIGHBORHOODS: Omit<Neighborhood, "id">[] = [
   {
     name: "Westwood",
     description: "UCLA-adjacent; busy village core, very student-heavy, short hops to campus.",
+    photoDataUrl: null,
     vibe: 4,
     safety: 4,
     commuteUcla: 5,
@@ -63,6 +66,7 @@ const STARTER_NEIGHBORHOODS: Omit<Neighborhood, "id">[] = [
   {
     name: "Palms",
     description: "Dense and central; good transit links, mix of quiet blocks and main roads.",
+    photoDataUrl: null,
     vibe: 3,
     safety: 3,
     commuteUcla: 4,
@@ -75,6 +79,7 @@ const STARTER_NEIGHBORHOODS: Omit<Neighborhood, "id">[] = [
   {
     name: "Mar Vista",
     description: "Mostly residential; calmer side streets, growing restaurant row on Venice.",
+    photoDataUrl: null,
     vibe: 3,
     safety: 4,
     commuteUcla: 3,
@@ -87,6 +92,7 @@ const STARTER_NEIGHBORHOODS: Omit<Neighborhood, "id">[] = [
   {
     name: "Culver City",
     description: "Own downtown and arts scene; more spread out—worth a dedicated visit.",
+    photoDataUrl: null,
     vibe: 4,
     safety: 4,
     commuteUcla: 3,
@@ -99,6 +105,7 @@ const STARTER_NEIGHBORHOODS: Omit<Neighborhood, "id">[] = [
   {
     name: "Brentwood",
     description: "Quieter, tree-lined; farther west—get a feel for pace and distance to UCLA.",
+    photoDataUrl: null,
     vibe: 3,
     safety: 4,
     commuteUcla: 2,
@@ -242,8 +249,20 @@ export default function Home() {
 
         {showMain && first ? (
           <TopPick
-            primary={{ name: first.row.name, overall: first.overall }}
-            backup={second ? { name: second.row.name, overall: second.overall } : null}
+            primary={{
+              name: first.row.name,
+              overall: first.overall,
+              photoDataUrl: first.row.photoDataUrl,
+            }}
+            backup={
+              second
+                ? {
+                    name: second.row.name,
+                    overall: second.overall,
+                    photoDataUrl: second.row.photoDataUrl,
+                  }
+                : null
+            }
           />
         ) : null}
 

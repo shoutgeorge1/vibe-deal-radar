@@ -35,6 +35,8 @@ function normalizeRow(raw: Record<string, unknown>, idFallback: string): Neighbo
       id: typeof legacy.id === "string" ? legacy.id : idFallback,
       name,
       description,
+      photoDataUrl:
+        typeof legacy.photoDataUrl === "string" ? legacy.photoDataUrl : null,
       vibe: legacy.vibe as number,
       safety: legacy.safety as number,
       commuteUcla: legacy.commuteUcla as number,
@@ -50,6 +52,8 @@ function normalizeRow(raw: Record<string, unknown>, idFallback: string): Neighbo
     id: typeof legacy.id === "string" ? legacy.id : idFallback,
     name,
     description,
+    photoDataUrl:
+      typeof legacy.photoDataUrl === "string" ? legacy.photoDataUrl : null,
     vibe: 3,
     safety: 3,
     commuteUcla: 3,

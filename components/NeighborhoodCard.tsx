@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import {
   type CommuteType,
   type Neighborhood,
   commuteTypeLabel,
   formatVisitedLabel,
 } from "@/utils/scoring";
+import { compressImageToDataUrl } from "@/utils/imageResize";
 
 type NeighborhoodCardProps = {
   data: Neighborhood;
@@ -64,6 +65,8 @@ const COMMUTE_OPTIONS: CommuteType[] = ["direct", "transfer", "unknown"];
 
 export function NeighborhoodCard({ data, onChange, onRemove }: NeighborhoodCardProps) {
   const notesRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const patch = (partial: Partial<Neighborhood>) => onChange({ ...data, ...partial });
 
   const visitedLine =
@@ -78,6 +81,21 @@ export function NeighborhoodCard({ data, onChange, onRemove }: NeighborhoodCardP
       const len = el.value.length;
       el.setSelectionRange(len, len);
     });
+  }
+
+  async function onPickPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file?.type.startsWith("image/")) return;
+    setPhotoBusy(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      patch({ photoDataUrl: dataUrl });
+    } catch {
+      /* ignore */
+    } finally {
+      setPhotoBusy(false);
+    }
   }
 
   return (
@@ -135,6 +153,54 @@ export function NeighborhoodCard({ data, onChange, onRemove }: NeighborhoodCardP
           className="w-full resize-y rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-emerald-500/50 focus:outline-none focus:ring-1 focus:ring-emerald-500/30"
         />
       </label>
+
+      <div className="mb-5">
+        <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Photo</p>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={onPickPhoto}
+        />
+        {data.photoDataUrl ? (
+          <div>
+            {/* eslint-disable-next-line @next/next/no-img-element -- user data URL */}
+            <img
+              src={data.photoDataUrl}
+              alt=""
+              className="max-h-52 w-full rounded-xl border border-zinc-700 object-cover"
+            />
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={photoBusy}
+                onClick={() => fileRef.current?.click()}
+                className="rounded-lg border border-zinc-600 px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
+              >
+                {photoBusy ? "Working…" : "Replace"}
+              </button>
+              <button
+                type="button"
+                onClick={() => patch({ photoDataUrl: null })}
+                className="rounded-lg border border-zinc-700 px-3 py-2 text-xs font-medium text-zinc-500 hover:border-red-900/50 hover:text-red-300"
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={photoBusy}
+            onClick={() => fileRef.current?.click()}
+            className="w-full min-h-[44px] rounded-xl border border-dashed border-zinc-600 px-4 py-3 text-sm font-semibold text-emerald-400/90 hover:border-emerald-500/50 hover:bg-zinc-900 disabled:opacity-50"
+          >
+            {photoBusy ? "Compressing…" : "Add photo"}
+          </button>
+        )}
+      </div>
 
       <div className="mb-5">
         <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">

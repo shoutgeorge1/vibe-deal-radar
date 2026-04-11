@@ -4,6 +4,8 @@ export type Neighborhood = {
   id: string;
   name: string;
   description: string;
+  /** JPEG data URL from on-device photo; kept in localStorage only. */
+  photoDataUrl: string | null;
   vibe: number;
   safety: number;
   commuteUcla: number;
@@ -41,6 +43,11 @@ export function calculateOverallScore(n: Neighborhood): number {
   return (v + s + c + a) / 4;
 }
 
+function normalizePhoto(v: unknown): string | null {
+  if (typeof v === "string" && v.startsWith("data:image/")) return v;
+  return null;
+}
+
 export function normalizeNeighborhood(n: Neighborhood): Neighborhood {
   const last =
     typeof n.lastVisitedAt === "string" && n.lastVisitedAt.trim() !== ""
@@ -48,6 +55,7 @@ export function normalizeNeighborhood(n: Neighborhood): Neighborhood {
       : null;
   return {
     ...n,
+    photoDataUrl: normalizePhoto(n.photoDataUrl),
     vibe: clamp1to5(n.vibe),
     safety: clamp1to5(n.safety),
     commuteUcla: clamp1to5(n.commuteUcla),
