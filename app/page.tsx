@@ -3,19 +3,15 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NeighborhoodCard } from "@/components/NeighborhoodCard";
 import { ScoreDisplay } from "@/components/ScoreDisplay";
-import { TodaysZone } from "@/components/TodaysZone";
+import { TopPick } from "@/components/TopPick";
 import {
-  type NeighborhoodDraft,
-  type ScoringMode,
-  SCORING_MODE_LABELS,
-  calculateDealScore,
-  calculateLocationScore,
-  calculateTotalScore,
-  calculateVibeScore,
+  type Neighborhood,
+  type SortMode,
+  calculateOverallScore,
+  commuteRank,
+  normalizeNeighborhood,
 } from "@/utils/scoring";
 import { loadPersistedState, savePersistedState } from "@/utils/storage";
-
-const MODES: ScoringMode[] = ["balanced", "lifestyle_max", "deal_hunter"];
 
 function newId() {
   return typeof crypto !== "undefined" && crypto.randomUUID
@@ -23,95 +19,114 @@ function newId() {
     : `n-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
-function emptyRow(): NeighborhoodDraft {
+function emptyRow(): Neighborhood {
   return {
     id: newId(),
     name: "",
-    coffee: 3,
-    restaurants: 3,
-    bars: 3,
+    description: "",
+    vibe: 3,
     safety: 3,
-    parking: 3,
-    avgRent: 0,
-    listingCount: 0,
-    distanceToUcla: 0,
+    commuteUcla: 3,
+    affordability: 3,
     notes: "",
     visited: false,
-    dealSpotted: false,
+    lastVisitedAt: null,
+    commuteType: "unknown",
   };
 }
 
-const PRESETS: Omit<NeighborhoodDraft, "id">[] = [
-  {
-    name: "Palms",
-    coffee: 4,
-    restaurants: 4,
-    bars: 3,
-    safety: 3,
-    parking: 2,
-    avgRent: 2250,
-    listingCount: 38,
-    distanceToUcla: 4.2,
-    notes: "",
-    visited: false,
-    dealSpotted: false,
-  },
+const STARTER_NEIGHBORHOODS: Omit<Neighborhood, "id">[] = [
   {
     name: "Sawtelle",
-    coffee: 5,
-    restaurants: 5,
-    bars: 4,
+    description: "Sawtelle Japantown: walkable eats, casual energy, easy to sample in an afternoon.",
+    vibe: 4,
     safety: 4,
-    parking: 2,
-    avgRent: 2950,
-    listingCount: 28,
-    distanceToUcla: 2.8,
+    commuteUcla: 4,
+    affordability: 3,
     notes: "",
     visited: false,
-    dealSpotted: false,
+    lastVisitedAt: null,
+    commuteType: "unknown",
   },
   {
-    name: "Culver City",
-    coffee: 4,
-    restaurants: 4,
-    bars: 4,
+    name: "Westwood",
+    description: "UCLA-adjacent; busy village core, very student-heavy, short hops to campus.",
+    vibe: 4,
     safety: 4,
-    parking: 3,
-    avgRent: 2650,
-    listingCount: 52,
-    distanceToUcla: 6.5,
+    commuteUcla: 5,
+    affordability: 2,
     notes: "",
     visited: false,
-    dealSpotted: false,
+    lastVisitedAt: null,
+    commuteType: "unknown",
+  },
+  {
+    name: "Palms",
+    description: "Dense and central; good transit links, mix of quiet blocks and main roads.",
+    vibe: 3,
+    safety: 3,
+    commuteUcla: 4,
+    affordability: 3,
+    notes: "",
+    visited: false,
+    lastVisitedAt: null,
+    commuteType: "unknown",
   },
   {
     name: "Mar Vista",
-    coffee: 3,
-    restaurants: 4,
-    bars: 3,
+    description: "Mostly residential; calmer side streets, growing restaurant row on Venice.",
+    vibe: 3,
     safety: 4,
-    parking: 3,
-    avgRent: 2350,
-    listingCount: 35,
-    distanceToUcla: 4.8,
+    commuteUcla: 3,
+    affordability: 3,
     notes: "",
     visited: false,
-    dealSpotted: false,
+    lastVisitedAt: null,
+    commuteType: "unknown",
+  },
+  {
+    name: "Culver City",
+    description: "Own downtown and arts scene; more spread out—worth a dedicated visit.",
+    vibe: 4,
+    safety: 4,
+    commuteUcla: 3,
+    affordability: 3,
+    notes: "",
+    visited: false,
+    lastVisitedAt: null,
+    commuteType: "unknown",
+  },
+  {
+    name: "Brentwood",
+    description: "Quieter, tree-lined; farther west—get a feel for pace and distance to UCLA.",
+    vibe: 3,
+    safety: 4,
+    commuteUcla: 2,
+    affordability: 2,
+    notes: "",
+    visited: false,
+    lastVisitedAt: null,
+    commuteType: "unknown",
   },
 ];
 
+const SORT_OPTIONS: { id: SortMode; label: string }[] = [
+  { id: "score", label: "Highest score" },
+  { id: "commute", label: "Best commute" },
+  { id: "recent", label: "Recently visited" },
+];
+
 export default function Home() {
-  const [rows, setRows] = useState<NeighborhoodDraft[]>([]);
-  const [scoringMode, setScoringMode] = useState<ScoringMode>("balanced");
+  const [rows, setRows] = useState<Neighborhood[]>([]);
+  const [sortMode, setSortMode] = useState<SortMode>("score");
   const [hydrated, setHydrated] = useState(false);
-  const didScrollToZone = useRef(false);
+  const didScroll = useRef(false);
 
   useEffect(() => {
     startTransition(() => {
       const saved = loadPersistedState();
-      if (saved) {
-        setRows(saved.rows);
-        setScoringMode(saved.scoringMode);
+      if (saved?.rows?.length) {
+        setRows(saved.rows.map((r) => normalizeNeighborhood(r)));
       }
       setHydrated(true);
     });
@@ -119,40 +134,57 @@ export default function Home() {
 
   useEffect(() => {
     if (!hydrated) return;
-    savePersistedState({ rows, scoringMode });
-  }, [hydrated, rows, scoringMode]);
+    savePersistedState({ rows });
+  }, [hydrated, rows]);
+
+  const entries = useMemo(() => {
+    return rows.map((r) => {
+      const row = normalizeNeighborhood(r);
+      const overall = calculateOverallScore(row);
+      return { row, overall };
+    });
+  }, [rows]);
 
   const ranked = useMemo(() => {
-    const withScores = rows.map((r) => {
-      const vibe = calculateVibeScore(r);
-      const deal = calculateDealScore(r, { dealSpotted: r.dealSpotted });
-      const location = calculateLocationScore(r.distanceToUcla);
-      const total = calculateTotalScore(r, {
-        mode: scoringMode,
-        visited: r.visited,
-        dealSpotted: r.dealSpotted,
+    const copy = [...entries];
+    if (sortMode === "score") {
+      copy.sort((a, b) => b.overall - a.overall);
+    } else if (sortMode === "commute") {
+      copy.sort((a, b) => {
+        const ra = commuteRank(a.row.commuteType);
+        const rb = commuteRank(b.row.commuteType);
+        if (ra !== rb) return ra - rb;
+        return b.overall - a.overall;
       });
-      return { row: r, vibe, deal, location, total };
-    });
-    return [...withScores].sort((a, b) => b.total - a.total);
-  }, [rows, scoringMode]);
+    } else {
+      copy.sort((a, b) => {
+        const ta = a.row.lastVisitedAt ? new Date(a.row.lastVisitedAt).getTime() : null;
+        const tb = b.row.lastVisitedAt ? new Date(b.row.lastVisitedAt).getTime() : null;
+        if (ta !== null && tb !== null && ta !== tb) return tb - ta;
+        if (ta !== null && tb === null) return -1;
+        if (ta === null && tb !== null) return 1;
+        return b.overall - a.overall;
+      });
+    }
+    return copy;
+  }, [entries, sortMode]);
 
-  const top = ranked[0];
+  const first = ranked[0];
   const second = ranked[1];
-  const bestId = top?.row.id;
+  const topId = first?.row.id;
 
   useEffect(() => {
-    if (!hydrated || didScrollToZone.current) return;
-    const el = document.getElementById("todays-zone");
+    if (!hydrated || didScroll.current) return;
+    const el = document.getElementById("scout-top");
     if (!el) return;
-    didScrollToZone.current = true;
+    didScroll.current = true;
     requestAnimationFrame(() => {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
     });
-  }, [hydrated, top?.row.id]);
+  }, [hydrated, first?.row.id]);
 
-  const updateRow = useCallback((id: string, next: NeighborhoodDraft) => {
-    setRows((prev) => prev.map((r) => (r.id === id ? next : r)));
+  const updateRow = useCallback((id: string, next: Neighborhood) => {
+    setRows((prev) => prev.map((r) => (r.id === id ? normalizeNeighborhood(next) : r)));
   }, []);
 
   const removeRow = useCallback((id: string) => {
@@ -163,105 +195,97 @@ export default function Home() {
     setRows((prev) => [...prev, emptyRow()]);
   }, []);
 
-  const loadStarterZones = useCallback(() => {
-    setRows(PRESETS.map((p) => ({ ...p, id: newId() })));
-  }, []);
-
-  const addPresets = useCallback(() => {
-    setRows((prev) => [...prev, ...PRESETS.map((p) => ({ ...p, id: newId() }))]);
+  const loadStarters = useCallback(() => {
+    setRows(STARTER_NEIGHBORHOODS.map((n) => ({ ...n, id: newId() })));
   }, []);
 
   const showEmpty = hydrated && rows.length === 0;
   const showMain = hydrated && rows.length > 0;
 
+  const rankCaption =
+    sortMode === "score"
+      ? "Sorted by overall score (average of the four sliders)."
+      : sortMode === "commute"
+        ? "Sorted by commute clarity: direct bus first, then not checked, then transfer. Ties use overall score."
+        : "Places you visited recently first; no visit date goes to the bottom.";
+
   return (
-    <div className="min-h-full bg-gradient-to-b from-zinc-50 to-zinc-100 dark:from-zinc-950 dark:to-zinc-900">
-      <div className="mx-auto max-w-3xl px-4 py-8 pb-24 sm:px-6 sm:py-10">
-        <header className="mb-8 sm:mb-10">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-            <div className="min-w-0 flex-1 text-center sm:text-left">
-              <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-white sm:text-3xl">
-                Vibe + Deal Radar
-              </h1>
-              <p className="mt-1 text-base text-zinc-500 dark:text-zinc-400">
-                Where should I go today?
-              </p>
-            </div>
-            <p className="shrink-0 text-center text-[10px] font-semibold uppercase tracking-[0.2em] text-zinc-400 dark:text-zinc-500 sm:pt-1 sm:text-right">
-              Los Angeles Mode
-            </p>
-          </div>
+    <div className="min-h-full bg-zinc-950 pb-20">
+      <div className="mx-auto max-w-lg px-4 py-8 sm:max-w-xl sm:px-5 sm:py-10">
+        <header className="mb-8">
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-100 sm:text-2xl">
+            Neighborhood Scout
+          </h1>
+          <p className="mt-3 text-sm leading-relaxed text-zinc-400">
+            This app helps me scout neighborhoods now so I know where to apartment hunt later.
+          </p>
+          <p className="mt-4 text-xs font-medium uppercase tracking-[0.15em] text-zinc-600">
+            UCLA planning · Los Angeles
+          </p>
         </header>
 
         {showEmpty ? (
-          <div className="mb-12 flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 bg-white/60 px-6 py-14 text-center dark:border-zinc-700 dark:bg-zinc-900/40">
-            <p className="max-w-sm text-base leading-relaxed text-zinc-600 dark:text-zinc-400">
-              Add a few neighborhoods or use presets to get started.
+          <div className="mb-10 rounded-2xl border border-dashed border-zinc-700 px-5 py-12 text-center">
+            <p className="text-sm leading-relaxed text-zinc-400">
+              Load the starter list or add your own neighborhoods. Update scores anytime—especially
+              after a visit.
             </p>
             <button
               type="button"
-              onClick={loadStarterZones}
-              className="mt-6 rounded-2xl bg-zinc-900 px-6 py-3 text-base font-semibold text-white shadow-md transition hover:bg-zinc-800 hover:shadow-lg active:scale-[0.99] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+              onClick={loadStarters}
+              className="mt-6 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-500 sm:w-auto sm:px-8"
             >
-              Load starter zones
+              Load starter neighborhoods
             </button>
           </div>
         ) : null}
 
-        {showMain && top ? (
-          <TodaysZone
-            primary={{ name: top.row.name, total: top.total }}
-            backup={second ? { name: second.row.name, total: second.total } : null}
+        {showMain && first ? (
+          <TopPick
+            primary={{ name: first.row.name, overall: first.overall }}
+            backup={second ? { name: second.row.name, overall: second.overall } : null}
           />
         ) : null}
 
         {showMain ? (
           <>
-            <section aria-label="Scoring mode" className="mb-8">
-              <p className="mb-2 text-center text-xs font-semibold uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
-                Scoring mode
-              </p>
-              <div
-                className="flex flex-col gap-2 rounded-2xl border border-zinc-200 bg-white/90 p-1.5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/90 sm:flex-row"
-                role="group"
+            <div className="mb-6 flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={addRow}
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-900/50 px-4 py-3 text-sm font-medium text-zinc-200 hover:bg-zinc-800 sm:w-auto"
               >
-                {MODES.map((mode) => (
+                + Add neighborhood
+              </button>
+            </div>
+
+            <section aria-label="Sort list" className="mb-4">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                List order
+              </p>
+              <div className="flex flex-col gap-1 rounded-xl border border-zinc-700 bg-zinc-900/50 p-1 sm:flex-row">
+                {SORT_OPTIONS.map((opt) => (
                   <button
-                    key={mode}
+                    key={opt.id}
                     type="button"
-                    onClick={() => setScoringMode(mode)}
-                    className={`flex-1 rounded-xl px-3 py-3 text-sm font-semibold transition-all duration-200 sm:text-base ${
-                      scoringMode === mode
-                        ? "bg-zinc-900 text-white shadow-md dark:bg-white dark:text-zinc-900"
-                        : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                    onClick={() => setSortMode(opt.id)}
+                    className={`rounded-lg px-3 py-2.5 text-center text-xs font-semibold sm:flex-1 sm:text-sm ${
+                      sortMode === opt.id
+                        ? "bg-emerald-600 text-white"
+                        : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
                     }`}
                   >
-                    {SCORING_MODE_LABELS[mode]}
+                    {opt.label}
                   </button>
                 ))}
               </div>
             </section>
 
-            <section className="mb-10 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
-              <button
-                type="button"
-                onClick={addRow}
-                className="rounded-2xl bg-zinc-900 px-5 py-3 text-base font-semibold text-white shadow-lg shadow-zinc-900/20 transition hover:bg-zinc-800 hover:shadow-xl active:scale-[0.99] dark:bg-white dark:text-zinc-900 dark:shadow-white/10 dark:hover:bg-zinc-100"
-              >
-                + Add neighborhood
-              </button>
-              <button
-                type="button"
-                onClick={addPresets}
-                className="rounded-2xl border-2 border-violet-500/40 bg-white px-5 py-3 text-base font-semibold text-violet-800 shadow-md transition hover:border-violet-500 hover:bg-violet-50 hover:shadow-lg active:scale-[0.99] dark:border-violet-400/40 dark:bg-zinc-900 dark:text-violet-200 dark:hover:bg-violet-950/50"
-              >
-                Quick add presets
-              </button>
-            </section>
-
-            <section aria-label="Your neighborhoods" className="mb-16 space-y-8">
-              <h2 className="text-lg font-semibold text-zinc-800 dark:text-zinc-200">Score your picks</h2>
-              {rows.map((row) => (
+            <section aria-label="Neighborhoods" className="mb-12 space-y-6">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
+                Your list
+              </h2>
+              {ranked.map(({ row }) => (
                 <NeighborhoodCard
                   key={row.id}
                   data={row}
@@ -271,24 +295,18 @@ export default function Home() {
               ))}
             </section>
 
-            <section aria-label="Rankings">
-              <h2 className="mb-4 text-lg font-semibold text-zinc-800 dark:text-zinc-200">Rankings</h2>
-              <p className="mb-6 text-base text-zinc-600 dark:text-zinc-400">
-                Sorted by total. Visited +5% on total; deal spotted +10% on deal signal.
-              </p>
-              <div className="space-y-6">
-                {ranked.map(({ row, vibe, deal, location, total }) => (
+            <section aria-label="Ranked">
+              <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-zinc-500">
+                Ranking
+              </h2>
+              <p className="mb-4 text-xs text-zinc-600">{rankCaption}</p>
+              <div className="space-y-4">
+                {ranked.map(({ row, overall }) => (
                   <ScoreDisplay
                     key={row.id}
-                    name={row.name}
-                    vibe={vibe}
-                    deal={deal}
-                    location={location}
-                    total={total}
-                    notes={row.notes}
-                    visited={row.visited}
-                    dealSpotted={row.dealSpotted}
-                    isBest={row.id === bestId && ranked.length > 0}
+                    row={row}
+                    overall={overall}
+                    isTop={row.id === topId && ranked.length > 0}
                   />
                 ))}
               </div>

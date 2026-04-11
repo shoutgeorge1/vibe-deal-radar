@@ -1,34 +1,64 @@
-import type { NeighborhoodDraft, ScoringMode } from "@/utils/scoring";
+import {
+  type CommuteType,
+  type Neighborhood,
+  normalizeCommuteType,
+  normalizeNeighborhood,
+} from "@/utils/scoring";
 
-export const STORAGE_KEY = "vibe-deal-radar-state";
+export const STORAGE_KEY = "neighborhood-scout-state";
 
 export type PersistedState = {
-  rows: NeighborhoodDraft[];
-  scoringMode: ScoringMode;
+  rows: Neighborhood[];
 };
 
-function normalizeRow(raw: Record<string, unknown>, idFallback: string): NeighborhoodDraft {
-  return {
-    id: typeof raw.id === "string" ? raw.id : idFallback,
-    name: typeof raw.name === "string" ? raw.name : "",
-    coffee: typeof raw.coffee === "number" ? raw.coffee : 3,
-    restaurants: typeof raw.restaurants === "number" ? raw.restaurants : 3,
-    bars: typeof raw.bars === "number" ? raw.bars : 3,
-    safety: typeof raw.safety === "number" ? raw.safety : 3,
-    parking: typeof raw.parking === "number" ? raw.parking : 3,
-    avgRent: typeof raw.avgRent === "number" ? raw.avgRent : 0,
-    listingCount: typeof raw.listingCount === "number" ? raw.listingCount : 0,
-    distanceToUcla: typeof raw.distanceToUcla === "number" ? raw.distanceToUcla : 0,
-    notes: typeof raw.notes === "string" ? raw.notes : "",
-    visited: Boolean(raw.visited),
-    dealSpotted: Boolean(raw.dealSpotted),
-  };
-}
+function normalizeRow(raw: Record<string, unknown>, idFallback: string): Neighborhood {
+  const legacy = raw as Record<string, unknown>;
+  const name = typeof legacy.name === "string" ? legacy.name : "";
+  const notes = typeof legacy.notes === "string" ? legacy.notes : "";
+  const visited = Boolean(legacy.visited);
+  const description = typeof legacy.description === "string" ? legacy.description : "";
 
-const MODES: ScoringMode[] = ["balanced", "lifestyle_max", "deal_hunter"];
+  let lastVisitedAt: string | null = null;
+  if (typeof legacy.lastVisitedAt === "string" && legacy.lastVisitedAt.trim() !== "") {
+    lastVisitedAt = legacy.lastVisitedAt;
+  }
 
-function isScoringMode(v: unknown): v is ScoringMode {
-  return typeof v === "string" && (MODES as string[]).includes(v);
+  const commuteType: CommuteType = normalizeCommuteType(legacy.commuteType);
+
+  if (
+    typeof legacy.vibe === "number" &&
+    typeof legacy.safety === "number" &&
+    typeof legacy.commuteUcla === "number" &&
+    typeof legacy.affordability === "number"
+  ) {
+    return normalizeNeighborhood({
+      id: typeof legacy.id === "string" ? legacy.id : idFallback,
+      name,
+      description,
+      vibe: legacy.vibe as number,
+      safety: legacy.safety as number,
+      commuteUcla: legacy.commuteUcla as number,
+      affordability: legacy.affordability as number,
+      notes,
+      visited,
+      lastVisitedAt: visited ? lastVisitedAt : null,
+      commuteType,
+    });
+  }
+
+  return normalizeNeighborhood({
+    id: typeof legacy.id === "string" ? legacy.id : idFallback,
+    name,
+    description,
+    vibe: 3,
+    safety: 3,
+    commuteUcla: 3,
+    affordability: 3,
+    notes,
+    visited,
+    lastVisitedAt: visited ? lastVisitedAt : null,
+    commuteType,
+  });
 }
 
 export function loadPersistedState(): PersistedState | null {
@@ -42,10 +72,9 @@ export function loadPersistedState(): PersistedState | null {
     const rowsRaw = o.rows;
     if (!Array.isArray(rowsRaw)) return null;
     const rows = rowsRaw.map((r, i) =>
-      normalizeRow(r as Record<string, unknown>, `legacy-${i}`),
+      normalizeRow(r as Record<string, unknown>, `row-${i}`),
     );
-    const scoringMode = isScoringMode(o.scoringMode) ? o.scoringMode : "balanced";
-    return { rows, scoringMode };
+    return { rows };
   } catch {
     return null;
   }
@@ -56,6 +85,6 @@ export function savePersistedState(state: PersistedState): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
-    /* ignore quota / private mode */
+    /* ignore */
   }
 }

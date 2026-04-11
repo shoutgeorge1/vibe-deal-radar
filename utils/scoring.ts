@@ -1,92 +1,80 @@
-/** Full row in the UI; parking is collected for future scoring (not in vibe formula). */
-export type NeighborhoodDraft = {
+export type CommuteType = "direct" | "transfer" | "unknown";
+
+export type Neighborhood = {
   id: string;
   name: string;
-  coffee: number;
-  restaurants: number;
-  bars: number;
+  description: string;
+  vibe: number;
   safety: number;
-  parking: number;
-  avgRent: number;
-  listingCount: number;
-  distanceToUcla: number;
+  commuteUcla: number;
+  affordability: number;
   notes: string;
   visited: boolean;
-  dealSpotted: boolean;
+  lastVisitedAt: string | null;
+  commuteType: CommuteType;
 };
 
-/** Inputs used by individual score functions (parking reserved for future scoring). */
-export type VibeInputs = {
-  coffee: number;
-  restaurants: number;
-  bars: number;
-  safety: number;
-};
+export type SortMode = "score" | "commute" | "recent";
 
-export type DealInputs = {
-  listingCount: number;
-  avgRent: number;
-};
+function clamp1to5(n: number): number {
+  return Math.min(5, Math.max(1, Math.round(Number(n) || 3)));
+}
 
-export type TotalScoreInputs = VibeInputs &
-  DealInputs & {
-    distanceToUcla: number;
+export function normalizeCommuteType(v: unknown): CommuteType {
+  if (v === "direct" || v === "transfer" || v === "unknown") return v;
+  return "unknown";
+}
+
+/** For “Best commute” sort: direct → unknown → transfer. */
+export function commuteRank(t: CommuteType): number {
+  if (t === "direct") return 0;
+  if (t === "unknown") return 1;
+  return 2;
+}
+
+/** Average of four scores (1–5). Unchanged by visit/commute flags. */
+export function calculateOverallScore(n: Neighborhood): number {
+  const v = clamp1to5(n.vibe);
+  const s = clamp1to5(n.safety);
+  const c = clamp1to5(n.commuteUcla);
+  const a = clamp1to5(n.affordability);
+  return (v + s + c + a) / 4;
+}
+
+export function normalizeNeighborhood(n: Neighborhood): Neighborhood {
+  const last =
+    typeof n.lastVisitedAt === "string" && n.lastVisitedAt.trim() !== ""
+      ? n.lastVisitedAt
+      : null;
+  return {
+    ...n,
+    vibe: clamp1to5(n.vibe),
+    safety: clamp1to5(n.safety),
+    commuteUcla: clamp1to5(n.commuteUcla),
+    affordability: clamp1to5(n.affordability),
+    commuteType: normalizeCommuteType(n.commuteType),
+    lastVisitedAt: last,
   };
-
-export type ScoringMode = "balanced" | "lifestyle_max" | "deal_hunter";
-
-export const SCORING_MODE_LABELS: Record<ScoringMode, string> = {
-  balanced: "Balanced",
-  lifestyle_max: "Lifestyle Max",
-  deal_hunter: "Deal Hunter",
-};
-
-const MODE_WEIGHTS: Record<ScoringMode, { vibe: number; deal: number; location: number }> = {
-  balanced: { vibe: 2, deal: 2, location: 1 },
-  lifestyle_max: { vibe: 3, deal: 1, location: 1 },
-  deal_hunter: { vibe: 1, deal: 3, location: 1 },
-};
-
-export function getModeWeights(mode: ScoringMode) {
-  return MODE_WEIGHTS[mode];
 }
 
-export function calculateVibeScore(input: VibeInputs): number {
-  return (
-    input.coffee * 2 +
-    input.restaurants * 1.5 +
-    input.bars * 1 +
-    input.safety * 1.5
+/** Shown under name when `visited` and `lastVisitedAt` are set. */
+export function formatVisitedLabel(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startThen = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const diffDays = Math.round(
+    (startToday.getTime() - startThen.getTime()) / (24 * 60 * 60 * 1000),
   );
+  if (diffDays === 0) return "Visited today";
+  if (diffDays === 1) return "Visited 1 day ago";
+  return `Visited ${diffDays} days ago`;
 }
 
-/** Base deal score; +10% when a deal was spotted on the ground. */
-export function calculateDealScore(input: DealInputs, options?: { dealSpotted?: boolean }): number {
-  const base = input.listingCount * 1.5 - input.avgRent / 1000;
-  return options?.dealSpotted ? base * 1.1 : base;
-}
-
-export function calculateLocationScore(distanceToUcla: number): number {
-  return 10 - distanceToUcla;
-}
-
-export function calculateTotalScore(
-  input: TotalScoreInputs,
-  options?: { mode?: ScoringMode; visited?: boolean; dealSpotted?: boolean },
-): number {
-  const mode = options?.mode ?? "balanced";
-  const w = MODE_WEIGHTS[mode];
-  const vibe = calculateVibeScore(input);
-  const deal = calculateDealScore(input, { dealSpotted: options?.dealSpotted });
-  const location = calculateLocationScore(input.distanceToUcla);
-  let total = vibe * w.vibe + deal * w.deal + location * w.location;
-  if (options?.visited) {
-    total *= 1.05;
-  }
-  return total;
-}
-
-/** 0–3 from notes length + visited; maps to Low / Medium / High in UI. */
-export function calculateConfidence(notes: string, visited: boolean): number {
-  return (notes.length > 20 ? 1 : 0) + (visited ? 2 : 0);
+export function commuteTypeLabel(t: CommuteType): string {
+  if (t === "direct") return "🚌 Direct bus";
+  if (t === "transfer") return "⚠️ Requires transfer";
+  return "❓ Not checked";
 }
